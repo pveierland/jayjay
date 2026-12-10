@@ -52,6 +52,9 @@ rustPlatform.buildRustPackage {
     install -Dm644 docs/icon.svg $out/share/icons/hicolor/scalable/apps/dev.hewig.JayJay.svg
   '';
 
+  # nixpkgs disables cargo's stripping and keeps symbol tables by default; match the release profile's `strip = "symbols"`.
+  stripAllList = [ "bin" ];
+
   postFixup = ''
     patchelf --add-rpath ${lib.makeLibraryPath runtimeLibraries} $out/bin/jayjay-gpui
   '';

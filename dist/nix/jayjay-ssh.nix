@@ -20,6 +20,9 @@ rustPlatform.buildRustPackage {
   # The workspace suite runs in CI; this derivation only produces the helper binary.
   doCheck = false;
 
+  # nixpkgs disables cargo's stripping and keeps symbol tables by default; match the release profile's `strip = "symbols"`.
+  stripAllList = [ "bin" ];
+
   meta = {
     description = "Remote repository helper that JayJay deploys over SSH";
     homepage = "https://jayjay.hewig.dev/";
