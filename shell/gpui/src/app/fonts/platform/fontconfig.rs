@@ -15,8 +15,10 @@ pub(crate) fn pick(candidates: &[&str]) -> Option<String> {
 mod tests {
     use std::env;
     use std::fs;
+    use std::path::Path;
     use std::process::Command;
 
+    use font_kit::handle::Handle;
     use font_kit::source::SystemSource;
 
     use super::super::linux_windows::{monospaced_families, system_monospace};
@@ -33,13 +35,24 @@ mod tests {
             assert!(monospaced_families().is_empty());
             return;
         }
+        // Font locations vary by distribution (NixOS has no /usr/share/fonts), so reuse a directory the host fontconfig already scans.
+        let fonts = SystemSource::new()
+            .all_fonts()
+            .expect("fonts")
+            .into_iter()
+            .find_map(|handle| match handle {
+                Handle::Path { path, .. } => path.parent().map(Path::to_path_buf),
+                Handle::Memory { .. } => None,
+            })
+            .expect("an installed font file");
         // FONTCONFIG_FILE is process-wide, so the lookups run in a child test process.
         let dir = tempfile::tempdir().expect("temp dir");
         let config = dir.path().join("fonts.conf");
         fs::write(
             &config,
             format!(
-                r#"<fontconfig><dir>/usr/share/fonts</dir><cachedir>{}</cachedir><match target="scan"><edit name="index" mode="delete_all"/></match></fontconfig>"#,
+                r#"<fontconfig><dir>{}</dir><cachedir>{}</cachedir><match target="scan"><edit name="index" mode="delete_all"/></match></fontconfig>"#,
+                fonts.display(),
                 dir.path().display()
             ),
         )
