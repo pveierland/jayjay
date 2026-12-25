@@ -292,6 +292,27 @@ fn marking_a_stacked_file_reviewed_moves_on_without_leaving_the_stack(cx: &mut T
 }
 
 #[gpui::test]
+fn unmarking_a_stacked_file_moves_on_without_leaving_the_stack(cx: &mut TestAppContext) {
+    let (_fixture, view, cx) = open_stack(cx);
+    view.update(cx, |view, cx| {
+        view.toggle_reviewed_for_selected_files(cx);
+        view.toggle_reviewed_for_selected_files(cx);
+        view.select_file(0, cx);
+    });
+    settle_visual(cx);
+    let first = selected_path(&view, cx);
+
+    view.update(cx, |view, cx| view.toggle_reviewed_for_selected_files(cx));
+    settle_visual(cx);
+
+    assert_ne!(selected_path(&view, cx), first);
+    assert!(
+        cx.debug_bounds("diff-stack").is_some(),
+        "moving on to the next reviewed file showed it alone"
+    );
+}
+
+#[gpui::test]
 fn taller_rows_keep_the_row_at_the_top_of_the_stack(cx: &mut TestAppContext) {
     let (_fixture, _view, cx) = open_stack_with(cx, |fixture| {
         let lines: String = (0..600).map(|line| format!("line {line}\n")).collect();

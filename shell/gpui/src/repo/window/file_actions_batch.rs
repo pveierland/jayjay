@@ -12,6 +12,7 @@ use super::move_picker::MovePickerSource;
 use crate::diff::file_status;
 use crate::repo::window::context_menu::{ContextAction, ContextMenuItem};
 use crate::ui::icons::glyph;
+use crate::ui::navigation::ListNav;
 
 pub enum FileBatchAction {
     /// Each file carries its path, identity, and optional reconciled snapshot; an empty identity can be unmarked but never marked (SwiftUI skips those on mark).
@@ -226,7 +227,12 @@ impl RepoWindow {
     pub fn toggle_reviewed_for_selected_files(&mut self, cx: &mut Context<Self>) {
         let paths = self.multi_selected_file_paths(cx);
         if paths.len() < 2 {
+            let unmarking = self.selected_file_review(cx) == Some(ReviewFileRollup::Reviewed);
             self.toggle_reviewed_for_selected_file(cx);
+            // Repeated presses clear a run of marks; a click leaves the rows under the pointer alone.
+            if unmarking && self.next_listed_file_is_reviewed(cx) {
+                self.step_file_selection(ListNav::Next, cx);
+            }
             return;
         }
         let action = {

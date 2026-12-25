@@ -488,6 +488,23 @@ impl RepoWindow {
         self.reveal_file(next_ix, &files, &visible, tree_mode);
     }
 
+    pub(super) fn next_listed_file_is_reviewed(&self, cx: &App) -> bool {
+        let vm = self.vm.read(cx);
+        let (Some(change), Some(files)) = (vm.selected_change(), vm.files.as_ref()) else {
+            return false;
+        };
+        let listed = self.ordered_visible_file_indices(cx);
+        listed
+            .iter()
+            .position(|&ix| Some(ix) == vm.selected_file_ix)
+            .and_then(|row| listed.get(row + 1))
+            .is_some_and(|&ix| {
+                self.review_rollups_with_vm(&change.change_id.id, std::iter::once(&files[ix]), vm)
+                    .get(&files[ix].path)
+                    == Some(&ReviewFileRollup::Reviewed)
+            })
+    }
+
     /// File indices in the order the file column lists them, folders collapsed or not.
     fn review_order(&self, files: &Arc<Vec<DiffHunk>>, cx: &App) -> Vec<usize> {
         let (show_review, change_id) = self.review_file_context(cx);

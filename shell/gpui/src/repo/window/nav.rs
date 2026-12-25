@@ -110,10 +110,20 @@ impl RepoWindow {
     }
 
     fn move_file_selection(&mut self, direction: ListNav, cx: &mut Context<Self>) {
+        if self.step_file_selection(direction, cx) {
+            self.diff.stack.solo = true;
+        }
+    }
+
+    /// Returns whether the list has a file to land on; a stacked diff stays stacked.
+    pub(super) fn step_file_selection(
+        &mut self,
+        direction: ListNav,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let tree_mode = crate::app::config::current(cx).diff.tree_file_list;
         if tree_mode {
-            self.move_file_selection_tree(direction, cx);
-            return;
+            return self.step_file_selection_tree(direction, cx);
         }
         let (show_review, change_id) = self.review_file_context(cx);
         let vm = self.vm.read(cx);
@@ -122,28 +132,29 @@ impl RepoWindow {
             .map(|files| self.visible_indices(&files, change_id.as_deref(), show_review, cx))
             .unwrap_or_default();
         let current = selected_file_ix.and_then(|ix| visible.iter().position(|v| *v == ix));
-        if let Some(new_row) = navigation::move_index(current, visible.len(), direction) {
-            let new = visible[new_row];
-            self.diff.stack.solo = true;
-            if Some(new) != selected_file_ix {
-                self.select_file(new, cx);
-            }
-            self.scrolls
-                .files
-                .scroll_to_item(new_row, ScrollStrategy::Nearest);
+        let Some(new_row) = navigation::move_index(current, visible.len(), direction) else {
+            return false;
+        };
+        let new = visible[new_row];
+        if Some(new) != selected_file_ix {
+            self.select_file(new, cx);
         }
+        self.scrolls
+            .files
+            .scroll_to_item(new_row, ScrollStrategy::Nearest);
+        true
     }
 
-    fn move_file_selection_tree(&mut self, direction: ListNav, cx: &mut Context<Self>) {
+    fn step_file_selection_tree(&mut self, direction: ListNav, cx: &mut Context<Self>) -> bool {
         let (show_review, change_id) = self.review_file_context(cx);
         let vm = self.vm.read(cx);
         let Some(hunks) = vm.files.clone() else {
-            return;
+            return false;
         };
         let selected_hunk = vm.selected_file_ix;
         let visible_indices = self.visible_indices(&hunks, change_id.as_deref(), show_review, cx);
         if visible_indices.is_empty() {
-            return;
+            return false;
         }
         let visible_indices = std::sync::Arc::new(visible_indices);
         let tree = self.file_tree_cache.borrow_mut().visible(
@@ -155,16 +166,16 @@ impl RepoWindow {
             selected_hunk.and_then(|ix| visible_indices.iter().position(|v| *v == ix));
         let Some((row, visible_hunk)) = next_tree_file(&tree, selected_visible_hunk, direction)
         else {
-            return;
+            return false;
         };
         let Some(hunk) = visible_indices.get(visible_hunk).copied() else {
-            return;
+            return false;
         };
-        self.diff.stack.solo = true;
         if Some(hunk) != selected_hunk {
             self.select_file(hunk, cx);
         }
         self.scrolls.tree_files.scroll_to_item(row);
+        true
     }
 }
 

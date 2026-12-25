@@ -1,6 +1,6 @@
 use std::fs;
 
-use crate::harness::{install_test_globals, load_selected_change_files, settle_visual};
+use crate::harness::{install_test_globals, keys, load_selected_change_files, settle_visual};
 use gpui::{Entity, Focusable, Modifiers, TestAppContext, VisualTestContext, px, size};
 use jayjay_gpui::repo::window::context_menu::ContextMenuItem;
 use jayjay_gpui::repo::{ActivePane, RepoWindow};
@@ -10,7 +10,15 @@ use jj_test::{LinearFixture, run_jj_in};
 fn open_repo(
     cx: &mut TestAppContext,
 ) -> (LinearFixture, Entity<RepoWindow>, &mut VisualTestContext) {
+    open_repo_with(cx, |_| {})
+}
+
+fn open_repo_with(
+    cx: &mut TestAppContext,
+    edit: impl FnOnce(&LinearFixture),
+) -> (LinearFixture, Entity<RepoWindow>, &mut VisualTestContext) {
     let fixture = LinearFixture::build();
+    edit(&fixture);
     fixture.add_tracked_working_copy_edits();
     install_test_globals(cx);
     let (view, cx) = cx.add_window_view(|_, cx| RepoWindow::new(fixture.path.clone(), cx));
@@ -274,6 +282,19 @@ fn space_toggles_review_marks_for_the_whole_selection(cx: &mut TestAppContext) {
             "{path} unmarked with the selection"
         );
     }
+
+    view.update_in(cx, |view, _, cx| {
+        view.toggle_reviewed_for_selected_files(cx)
+    });
+    settle_visual(cx);
+    for path in &selected {
+        assert!(reviewed(&view, cx, path), "{path} marked again");
+    }
+    assert_eq!(
+        selection(&view, cx),
+        ["wip2.txt"],
+        "marking them again moves on like the first time"
+    );
 }
 
 fn focus_file_list(view: &Entity<RepoWindow>, cx: &mut VisualTestContext) {
@@ -429,4 +450,110 @@ fn filtering_to_a_surviving_multi_selected_file_scrolls_it_into_view(cx: &mut Te
         "filtered list: {visible:?}"
     );
     assert!(cx.debug_bounds("file-row-20").is_some());
+}
+
+fn space_on(view: &Entity<RepoWindow>, cx: &mut VisualTestContext, path: &str) {
+    click(view, cx, path, Modifiers::default());
+    focus_file_list(view, cx);
+    keys(cx, "space");
+}
+
+#[gpui::test]
+fn space_moves_by_the_state_of_the_selected_file_and_the_next_one(cx: &mut TestAppContext) {
+    let (first, second, third, last) = ("README.md", "feature.txt", "wip1.txt", "wip2.txt");
+    let cases: [(&[&str], &str, &str, &str); 8] = [
+        (&[], first, second, "both need review"),
+        (&[second], first, third, "skips a reviewed file"),
+        (
+            &[last],
+            third,
+            first,
+            "wraps when nothing below needs review",
+        ),
+        (&[], last, first, "wraps from the end"),
+        (
+            &[first, second, third],
+            last,
+            last,
+            "nothing left to review",
+        ),
+        (
+            &[first],
+            first,
+            first,
+            "unmarked above a file that needs review",
+        ),
+        (
+            &[first, second],
+            first,
+            second,
+            "unmarked above a reviewed file",
+        ),
+        (&[last], last, last, "unmarked at the end"),
+    ];
+    for (marked, selected, expected, case) in cases {
+        let (_fixture, view, cx) = open_repo(cx);
+        for path in marked {
+            mark_reviewed(&view, cx, path);
+        }
+
+        space_on(&view, cx, selected);
+
+        assert_eq!(
+            reviewed(&view, cx, selected),
+            !marked.contains(&selected),
+            "{case}: the mark flips"
+        );
+        assert_eq!(selection(&view, cx), [expected], "{case}");
+    }
+}
+
+#[gpui::test]
+fn marking_a_file_moves_on_even_right_after_unmarking_it(cx: &mut TestAppContext) {
+    let (_fixture, view, cx) = open_repo(cx);
+    mark_reviewed(&view, cx, "README.md");
+    space_on(&view, cx, "README.md");
+    assert_eq!(selection(&view, cx), ["README.md"]);
+
+    keys(cx, "space");
+
+    assert!(reviewed(&view, cx, "README.md"));
+    assert_eq!(selection(&view, cx), ["feature.txt"]);
+}
+
+#[gpui::test]
+fn the_header_button_stays_when_unmarking_and_moves_on_when_marking(cx: &mut TestAppContext) {
+    let (_fixture, view, cx) = open_repo(cx);
+    for path in ["README.md", "feature.txt"] {
+        mark_reviewed(&view, cx, path);
+    }
+    click(&view, cx, "README.md", Modifiers::default());
+
+    for (marked, expected) in [(false, "README.md"), (true, "wip1.txt")] {
+        let button = cx.debug_bounds("mark-reviewed").expect("header button");
+        cx.simulate_click(button.center(), Modifiers::default());
+        settle_visual(cx);
+        assert_eq!(reviewed(&view, cx, "README.md"), marked);
+        assert_eq!(selection(&view, cx), [expected]);
+    }
+}
+
+#[gpui::test]
+fn unmarking_moves_past_a_collapsed_folder_without_opening_it(cx: &mut TestAppContext) {
+    let (_fixture, view, cx) = open_repo_with(cx, |fixture| {
+        for path in ["aa/one.txt", "bb/two.txt"] {
+            let path = fixture.path.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "new\n").unwrap();
+        }
+    });
+    cx.update(|_, cx| jayjay_gpui::app::config::update(cx, |c| c.diff.tree_file_list = true));
+    for path in ["aa/one.txt", "bb/two.txt", "README.md"] {
+        mark_reviewed(&view, cx, path);
+    }
+    view.update(cx, |view, cx| view.toggle_dir("bb".to_owned(), cx));
+
+    space_on(&view, cx, "aa/one.txt");
+
+    assert_eq!(primary_path(&view, cx).as_deref(), Some("README.md"));
 }
