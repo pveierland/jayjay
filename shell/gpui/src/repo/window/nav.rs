@@ -75,7 +75,7 @@ impl RepoWindow {
         self.select_change(new, cx);
         self.scrolls
             .changes
-            .scroll_to_item(new, ScrollStrategy::Top);
+            .scroll_to_item(new, ScrollStrategy::Nearest);
         true
     }
 
@@ -99,7 +99,7 @@ impl RepoWindow {
                         self.select_change(new, cx);
                         self.scrolls
                             .changes
-                            .scroll_to_item(new, ScrollStrategy::Top);
+                            .scroll_to_item(new, ScrollStrategy::Nearest);
                     }
                     (None, Some(row)) => self.blink_lane_end(row, cx),
                     _ => {}
@@ -130,7 +130,7 @@ impl RepoWindow {
             }
             self.scrolls
                 .files
-                .scroll_to_item(new_row, ScrollStrategy::Top);
+                .scroll_to_item(new_row, ScrollStrategy::Nearest);
         }
     }
 
@@ -164,7 +164,7 @@ impl RepoWindow {
         if Some(hunk) != selected_hunk {
             self.select_file(hunk, cx);
         }
-        self.scrolls.tree_files.scroll_to_top_of_item(row);
+        self.scrolls.tree_files.scroll_to_item(row);
     }
 }
 

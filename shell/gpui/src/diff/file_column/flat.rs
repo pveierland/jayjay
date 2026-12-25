@@ -184,6 +184,7 @@ pub(super) fn flat_body(state: FlatBodyState, cx: &mut Context<RepoWindow>) -> A
                 .collect()
         }),
     )
+    .debug_selector(|| "files-flat".to_owned())
     .track_scroll(&scroll);
     no_scrollbar_gutter(list).h_full().into_any_element()
 }

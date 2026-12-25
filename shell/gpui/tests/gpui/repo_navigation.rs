@@ -468,6 +468,116 @@ fn tree_mode_nav_skips_files_hidden_under_collapsed_dirs(cx: &mut TestAppContext
     }
 }
 
+/// Walks `rows` down and back up with the arrow keys; a row already on screen must not move, and one past the edge must not page the list.
+fn assert_arrows_scroll_only_to_reveal(
+    cx: &mut VisualTestContext,
+    list: &'static str,
+    rows: &[&'static str],
+) {
+    let on_screen = |cx: &mut VisualTestContext, row| {
+        let viewport = cx.debug_bounds(list).expect(list);
+        cx.debug_bounds(row)
+            .filter(|row| row.top() >= viewport.top() && row.bottom() <= viewport.bottom())
+    };
+    assert!(
+        on_screen(cx, rows[rows.len() - 1]).is_none(),
+        "{list} must overflow its viewport"
+    );
+    let down = (1..rows.len()).map(|ix| ("down", ix - 1, ix));
+    let up = (1..rows.len()).rev().map(|ix| ("up", ix, ix - 1));
+    for (key, from, to) in down.chain(up) {
+        let (from, to) = (rows[from], rows[to]);
+        let before = on_screen(cx, to);
+        keys(cx, key);
+        let after = on_screen(cx, to);
+        assert!(after.is_some(), "{key} must reveal {to} in {list}");
+        if before.is_some() {
+            assert_eq!(after, before, "{key} moved {to}, already visible in {list}");
+        } else {
+            assert!(
+                on_screen(cx, from).is_some(),
+                "{key} scrolled {list} further than {to} needed"
+            );
+        }
+    }
+}
+
+fn assert_arrows_scroll_file_list_only_to_reveal(
+    tree: bool,
+    list: &'static str,
+    cx: &mut TestAppContext,
+) {
+    let fixture = LinearFixture::build();
+    run_jj_in(&fixture.path, &["new"]);
+    for index in 0..16 {
+        let dir = fixture.path.join(format!("dir-{index:02}"));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("file.txt"), "new file\n").unwrap();
+    }
+    run_jj_in(&fixture.path, &["st"]);
+    install_test_globals(cx);
+    cx.update(|cx| jayjay_gpui::app::config::update(cx, |c| c.diff.tree_file_list = tree));
+    let (view, cx) = cx.add_window_view(|_, cx| RepoWindow::new(fixture.path.clone(), cx));
+    load_selected_change_files(&view, cx);
+    cx.simulate_resize(size(px(1200.), px(480.)));
+    settle_visual(cx);
+    let paths = view.update_in(cx, |view, window, cx| {
+        view.select_file(0, cx);
+        view.set_active_pane(ActivePane::FileColumn);
+        view.focus_handle(cx).focus(window, cx);
+        let files = view.view_model().read(cx).files.clone().unwrap();
+        files.iter().map(|h| h.path.clone()).collect::<Vec<_>>()
+    });
+    settle_visual(cx);
+    let rows = if tree {
+        jayjay_core::file_tree::build_file_tree(&paths)
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| entry.hunk_index.is_some())
+            .map(|(row, _)| selector(format!("tree-file-{row}")))
+            .collect::<Vec<_>>()
+    } else {
+        (0..paths.len())
+            .map(|ix| selector(format!("file-row-{ix}")))
+            .collect()
+    };
+    assert_arrows_scroll_only_to_reveal(cx, list, &rows);
+}
+
+#[gpui::test]
+fn arrow_keys_scroll_the_file_tree_only_to_reveal_the_next_file(cx: &mut TestAppContext) {
+    assert_arrows_scroll_file_list_only_to_reveal(true, "files-tree", cx);
+}
+
+#[gpui::test]
+fn arrow_keys_scroll_the_flat_file_list_only_to_reveal_the_next_file(cx: &mut TestAppContext) {
+    assert_arrows_scroll_file_list_only_to_reveal(false, "files-flat", cx);
+}
+
+#[gpui::test]
+fn arrow_keys_scroll_the_change_list_only_to_reveal_the_next_change(cx: &mut TestAppContext) {
+    let fixture = LinearFixture::build();
+    for index in 0..12 {
+        run_jj_in(&fixture.path, &["new", "-m", &format!("change {index}")]);
+    }
+    let (view, cx) = open_fixture(&fixture, cx);
+    cx.simulate_resize(size(px(1200.), px(640.)));
+    view.update_in(cx, |view, window, cx| {
+        view.select_change(0, cx);
+        view.set_active_pane(ActivePane::Sidebar);
+        view.focus_handle(cx).focus(window, cx);
+    });
+    settle_visual(cx);
+    let rows = view.read_with(cx, |view, cx| {
+        let changes = &view.view_model().read(cx).graph.changes;
+        changes
+            .iter()
+            .map(|change| selector(format!("dag-change-{}", change.commit_id.id)))
+            .collect::<Vec<_>>()
+    });
+    assert_arrows_scroll_only_to_reveal(cx, "changes", &rows);
+}
+
 #[gpui::test]
 fn code_line_spacing_change_keeps_the_diff_scrolled_to_the_same_line(cx: &mut TestAppContext) {
     use jayjay_gpui::app::config::AppConfig;

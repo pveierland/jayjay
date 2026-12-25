@@ -288,6 +288,7 @@ fn change_list(
                 .collect()
         }),
     )
+    .debug_selector(|| "changes".to_owned())
     .track_scroll(&scroll);
     no_scrollbar_gutter(list).h_full().into_any_element()
 }
