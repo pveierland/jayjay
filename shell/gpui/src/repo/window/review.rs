@@ -127,12 +127,17 @@ impl RepoWindow {
             .iter()
             .map(|hunk| hunk.review_identity.clone())
             .collect();
-        let snapshots: Vec<_> = hunks
-            .iter()
-            .map(|hunk| review_snapshot_for_hunk(vm, hunk))
-            .collect();
         let mut store = self.review_store.borrow_mut();
         store.refresh_if_stale();
+        let snapshots: Vec<_> = hunks
+            .iter()
+            .map(|hunk| {
+                store
+                    .has_entry(change_id, &hunk.path)
+                    .then(|| review_snapshot_for_hunk(vm, hunk))
+                    .flatten()
+            })
+            .collect();
         let rollups = store.file_rollups(change_id, &paths, &identities, &snapshots);
         paths.into_iter().zip(rollups).collect()
     }

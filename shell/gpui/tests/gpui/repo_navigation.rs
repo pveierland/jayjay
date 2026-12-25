@@ -550,6 +550,45 @@ fn arrow_keys_scroll_the_file_tree_only_to_reveal_the_next_file(cx: &mut TestApp
 }
 
 #[gpui::test]
+fn the_file_tree_builds_only_the_rows_on_screen(cx: &mut TestAppContext) {
+    let fixture = LinearFixture::build();
+    run_jj_in(&fixture.path, &["new"]);
+    for index in 0..60 {
+        fs::write(
+            fixture.path.join(format!("file-{index:02}.txt")),
+            "new file\n",
+        )
+        .unwrap();
+    }
+    run_jj_in(&fixture.path, &["st"]);
+    install_test_globals(cx);
+    cx.update(|cx| jayjay_gpui::app::config::update(cx, |c| c.diff.tree_file_list = true));
+    let (view, cx) = cx.add_window_view(|_, cx| RepoWindow::new(fixture.path.clone(), cx));
+    load_selected_change_files(&view, cx);
+    cx.simulate_resize(size(px(1200.), px(480.)));
+    settle_visual(cx);
+
+    let built = |cx: &mut VisualTestContext| {
+        (0..60)
+            .filter(|row| {
+                cx.debug_bounds(selector(format!("tree-file-{row}")))
+                    .is_some()
+            })
+            .collect::<Vec<_>>()
+    };
+    let at_top = built(cx);
+    assert!(at_top.contains(&0) && at_top.len() < 30, "{at_top:?}");
+
+    let tree = cx.debug_bounds("files-tree").expect("files-tree");
+    scroll_wheel(cx, tree.center(), px(-10_000.));
+    let at_bottom = built(cx);
+    assert!(
+        at_bottom.contains(&59) && at_bottom.len() < 30,
+        "{at_bottom:?}"
+    );
+}
+
+#[gpui::test]
 fn arrow_keys_scroll_the_flat_file_list_only_to_reveal_the_next_file(cx: &mut TestAppContext) {
     assert_arrows_scroll_file_list_only_to_reveal(false, "files-flat", cx);
 }
@@ -715,17 +754,19 @@ fn space_reveals_the_next_unreviewed_file_in_a_collapsed_offscreen_directory(
     settle_visual(cx);
     let selector: &'static str = Box::leak(format!("tree-file-{target_row}").into_boxed_str());
     let viewport = cx.debug_bounds("files-tree").unwrap();
-    let before = cx.debug_bounds(selector).unwrap();
     assert!(
-        before.top() >= viewport.bottom(),
+        cx.debug_bounds(selector).is_none(),
         "target starts below the viewport"
     );
+    scroll_wheel(cx, viewport.center(), px(-10_000.));
+    assert!(cx.debug_bounds(selector).is_some(), "target ends the tree");
     view.update_in(cx, |view, _, cx| view.toggle_dir("dir-13".to_owned(), cx));
     settle_visual(cx);
     assert!(
         cx.debug_bounds(selector).is_none(),
         "target directory is collapsed"
     );
+    scroll_wheel(cx, viewport.center(), px(10_000.));
 
     keys(cx, "space");
 

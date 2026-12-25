@@ -1,79 +1,76 @@
+use std::ops::Range;
+
 use gpui::{
-    AnyElement, InteractiveElement, IntoElement, ParentElement, SharedString, Styled, div, px, rgb,
-    rgba,
+    AnyElement, HighlightStyle, InteractiveElement, IntoElement, ParentElement, SharedString,
+    StyledText, div, rgb,
 };
 use jayjay_core::diff::{DiffSpan, DiffSpanStyle, TAB_SPACES};
 
-use crate::app::theme::{Theme, with_alpha};
+use crate::app::theme::Theme;
 use crate::ui::primitives::HelpTag;
 
-const REFLOWED_TEXT_ALPHA: u8 = 0x99;
+const REFLOWED_TEXT_FADE: f32 = 0.4;
 
-/// Render one DiffSpan, optionally splitting on a case-insensitive `query`
-/// match so we can highlight find results inline.
-pub fn span_element(
-    span: &DiffSpan,
+/// One text element for the whole line: an element per span makes a screenful of code too slow to scroll.
+pub fn line_text(
+    spans: &[DiffSpan],
     base_fg: u32,
     line_style: DiffSpanStyle,
     reflowed: bool,
     theme: &Theme,
     find_query: Option<&str>,
 ) -> AnyElement {
-    let color = theme.syntax.color(span.token).unwrap_or(base_fg);
-    let alpha = if reflowed { REFLOWED_TEXT_ALPHA } else { 0xff };
-    let color = rgba(with_alpha(color, alpha));
-    let bg = word_bg(line_style, span.style, theme);
-
-    // DirectWrite gives a tab no advance.
-    let text = span.text.replace('\t', TAB_SPACES);
-    let parts = match find_query.filter(|q| !q.is_empty()) {
-        Some(q) => split_query(&text, q),
-        None => vec![(text, false)],
-    };
-
-    let element = if parts.len() == 1 && !parts[0].1 {
-        // Common case: no matches in this span, render as a single div.
-        let mut el = div()
-            .h(px(theme.code_line_height()))
-            .line_height(px(theme.code_line_height()))
-            .text_color(color)
-            .child(SharedString::from(parts.into_iter().next().unwrap().0));
-        if let Some(word_bg) = bg {
-            el = el.bg(rgb(word_bg));
-        }
-        el.into_any_element()
-    } else {
-        let mut row = div()
-            .flex()
-            .flex_row()
-            .h(px(theme.code_line_height()))
-            .line_height(px(theme.code_line_height()));
-        if let Some(word_bg) = bg {
-            row = row.bg(rgb(word_bg));
-        }
-        for (chunk, is_match) in parts {
-            let mut child = div().text_color(color).child(SharedString::from(chunk));
-            if is_match {
-                child = child
-                    .bg(rgb(theme.find_match_bg))
-                    .text_color(rgb(theme.find_match_fg));
-            }
-            row = row.child(child);
-        }
-        row.into_any_element()
-    };
-    if let Some(tooltip) = &span.tooltip {
-        div()
+    let (text, highlights) =
+        highlighted_text(spans, base_fg, line_style, reflowed, theme, find_query);
+    let text = SharedString::from(text);
+    let line = StyledText::new(text.clone()).with_highlights(highlights);
+    match spans.iter().find_map(|span| span.tooltip.as_ref()) {
+        Some(tooltip) => div()
             .id(SharedString::from(format!(
-                "file-size-{line_style:?}-{tooltip}-{}",
-                span.text
+                "file-size-{line_style:?}-{tooltip}-{text}"
             )))
             .help(tooltip.clone())
-            .child(element)
-            .into_any_element()
-    } else {
-        element
+            .child(line)
+            .into_any_element(),
+        None => line.into_any_element(),
     }
+}
+
+fn highlighted_text(
+    spans: &[DiffSpan],
+    base_fg: u32,
+    line_style: DiffSpanStyle,
+    reflowed: bool,
+    theme: &Theme,
+    find_query: Option<&str>,
+) -> (String, Vec<(Range<usize>, HighlightStyle)>) {
+    let find_match = HighlightStyle {
+        color: Some(rgb(theme.find_match_fg).into()),
+        background_color: Some(rgb(theme.find_match_bg).into()),
+        ..Default::default()
+    };
+    let mut line = String::new();
+    let mut highlights = Vec::with_capacity(spans.len());
+    for span in spans {
+        let style = HighlightStyle {
+            color: Some(rgb(theme.syntax.color(span.token).unwrap_or(base_fg)).into()),
+            background_color: word_bg(line_style, span.style, theme).map(|bg| rgb(bg).into()),
+            fade_out: reflowed.then_some(REFLOWED_TEXT_FADE),
+            ..Default::default()
+        };
+        // DirectWrite gives a tab no advance.
+        let text = span.text.replace('\t', TAB_SPACES);
+        let parts = match find_query {
+            Some(query) => split_query(&text, query),
+            None => vec![(text, false)],
+        };
+        for (part, is_match) in parts {
+            let start = line.len();
+            line.push_str(&part);
+            highlights.push((start..line.len(), if is_match { find_match } else { style }));
+        }
+    }
+    (line, highlights)
 }
 
 /// Splits `text` into runs alternating between non-match and match parts
@@ -141,7 +138,9 @@ pub fn word_bg(line_style: DiffSpanStyle, span_style: DiffSpanStyle, theme: &The
 
 #[cfg(test)]
 mod tests {
-    use super::split_query;
+    use jayjay_core::diff::SyntaxToken;
+
+    use super::*;
 
     #[test]
     fn ascii_match() {
@@ -176,6 +175,44 @@ mod tests {
                 ("café".to_owned(), true),
                 (" ".to_owned(), false),
                 ("Café".to_owned(), true),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_line_keeps_each_spans_colours_around_tabs_and_find_matches() {
+        let theme = Theme::light();
+        let span = |text: &str, style| DiffSpan {
+            text: text.to_owned(),
+            style,
+            token: SyntaxToken::Plain,
+            tooltip: None,
+        };
+        let spans = [
+            span("\tlet ", DiffSpanStyle::Unchanged),
+            span("café", DiffSpanStyle::Added),
+        ];
+        let (text, highlights) = highlighted_text(
+            &spans,
+            theme.fg,
+            DiffSpanStyle::Added,
+            false,
+            &theme,
+            Some("FÉ"),
+        );
+
+        assert_eq!(text, format!("{TAB_SPACES}let café"));
+        let painted: Vec<_> = highlights
+            .into_iter()
+            .map(|(range, style)| (&text[range], style.background_color))
+            .collect();
+        let bg = |color: u32| Some(rgb(color).into());
+        assert_eq!(
+            painted,
+            [
+                (format!("{TAB_SPACES}let ").as_str(), None),
+                ("ca", bg(theme.diff_added_word_bg)),
+                ("fé", bg(theme.find_match_bg)),
             ]
         );
     }

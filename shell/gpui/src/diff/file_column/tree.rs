@@ -1,4 +1,6 @@
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
@@ -17,6 +19,7 @@ use super::row::{
 use super::view::FileDragSource;
 use crate::app::theme::{Theme, ui_size};
 use crate::repo::window::RepoWindow;
+use crate::ui::clipped_rows::clipped_rows;
 use crate::ui::icons::{self, glyph};
 use crate::ui::primitives::HelpTag;
 
@@ -61,27 +64,11 @@ pub(super) struct TreeBodyState {
 }
 
 pub(super) fn tree_body(state: TreeBodyState, cx: &mut Context<RepoWindow>) -> AnyElement {
-    let TreeBodyState {
-        menu_anchor,
-        hunks,
-        visible_indices,
-        tree,
-        selected_ix,
-        multi_selected,
-        drag_source,
-        collapsed,
-        theme,
-        scroll,
-        change_id,
-        review_rollups,
-        agent_marked,
-        show_review,
-        note_counts,
-        conflicted,
-        column_width,
-        pane_active,
-    } = state;
-    let collapsed = Arc::new(collapsed);
+    let theme = &state.theme;
+    let row_width =
+        (state.column_width - theme.scaled_font_size(TREE_ROW_HORIZONTAL_MARGIN * 2.)).max(0.);
+    let file_height = px(file_row_height(theme));
+    let dir_height = px(tree_dir_row_height(theme));
     let mut list = div()
         .id("files-tree")
         .debug_selector(|| "files-tree".to_owned())
@@ -93,98 +80,103 @@ pub(super) fn tree_body(state: TreeBodyState, cx: &mut Context<RepoWindow>) -> A
         .py(px(TREE_ROW_VERTICAL_MARGIN))
         .overflow_y_scroll()
         .scrollbar_width(px(0.))
-        .track_scroll(&scroll);
-    let row_width =
-        (column_width - theme.scaled_font_size(TREE_ROW_HORIZONTAL_MARGIN * 2.)).max(0.);
+        .track_scroll(&state.scroll);
 
-    for (ix, entry) in tree.iter().enumerate() {
-        let row = if let Some(hunk_ix) = entry.hunk_index {
-            let visible_hunk_ix = hunk_ix as usize;
-            match visible_indices.get(visible_hunk_ix).copied() {
-                Some(hunk_ix) => {
-                    let is_selected =
-                        selected_ix == Some(hunk_ix) || multi_selected.contains(&hunk_ix);
-                    if let Some(hunk) = hunks.get(hunk_ix) {
-                        let path = hunk.path.clone();
-                        let identity = hunk.review_identity.clone();
-                        let show_review = show_review && !identity.is_empty();
-                        let path_for_review = path.clone();
-                        let identity_for_review = identity.clone();
-                        let change_for_review = change_id.clone();
-                        let review_rollup = review_rollups
-                            .get(&path)
-                            .copied()
-                            .unwrap_or(ReviewFileRollup::Unreviewed);
-                        let note_count = note_counts.get(&path).copied().unwrap_or(0);
-                        tree_file_row(
-                            entry,
-                            FileRowState {
-                                hunk,
-                                is_selected,
-                                pane_active,
-                                review_rollup,
-                                agent_marked: review_rollup != ReviewFileRollup::Unreviewed
-                                    && agent_marked.contains(&path),
-                                show_review,
-                                has_conflict: conflicted.contains(&path)
-                                    || hunk.is_conflict_only_placeholder(),
-                                note_count,
-                                ix,
-                                theme: &theme,
-                            },
-                            row_width,
-                            FileRowHandlers {
-                                menu_anchor: (selected_ix == Some(hunk_ix))
-                                    .then(|| menu_anchor.clone()),
-                                drag: file_row_drag(
-                                    drag_source.as_ref(),
-                                    hunk,
-                                    &multi_selected,
-                                    hunk_ix,
-                                ),
-                                on_click: cx.listener(
-                                    move |view, event: &ClickEvent, _window, cx| {
-                                        view.handle_file_row_click(hunk_ix, event.modifiers(), cx);
-                                    },
-                                ),
-                                on_right_click: cx.listener(
-                                    move |view, ev: &MouseDownEvent, _w, cx| {
-                                        view.open_file_context_menu(&path, ev.position, cx);
-                                    },
-                                ),
-                                on_review_click: cx.listener(
-                                    move |view, _event: &ClickEvent, _w, cx| {
-                                        if let Some(cid) = change_for_review.clone() {
-                                            view.toggle_file_reviewed(
-                                                cid,
-                                                path_for_review.clone(),
-                                                identity_for_review.clone(),
-                                                cx,
-                                            );
-                                        }
-                                    },
-                                ),
-                            },
-                        )
-                    } else {
-                        div().into_any_element()
-                    }
-                }
-                None => div().into_any_element(),
-            }
+    let state = Rc::new(state);
+    for (ix, entry) in state.tree.iter().enumerate() {
+        let height = if entry.hunk_index.is_some() {
+            file_height
         } else {
-            directory_row(cx, &theme, &collapsed, ix, entry, row_width)
+            dir_height
         };
-        list = list.child(row);
+        let state = state.clone();
+        // One element per row, so the scroll handle still reveals a row by its index.
+        list = list.child(clipped_rows(
+            1,
+            height,
+            cx.processor(move |_, rows: Range<usize>, _, cx| {
+                rows.map(|_| tree_row(&state, ix, row_width, cx)).collect()
+            }),
+        ));
     }
 
     list.into_any_element()
 }
 
+fn tree_row(
+    state: &TreeBodyState,
+    ix: usize,
+    row_width: f32,
+    cx: &mut Context<RepoWindow>,
+) -> AnyElement {
+    let entry = &state.tree[ix];
+    let Some(visible_hunk_ix) = entry.hunk_index else {
+        return directory_row(cx, &state.theme, &state.collapsed, ix, entry, row_width);
+    };
+    let Some((hunk_ix, hunk)) = state
+        .visible_indices
+        .get(visible_hunk_ix as usize)
+        .and_then(|&hunk_ix| Some((hunk_ix, state.hunks.get(hunk_ix)?)))
+    else {
+        return div().into_any_element();
+    };
+    let path = hunk.path.clone();
+    let identity = hunk.review_identity.clone();
+    let path_for_review = path.clone();
+    let change_for_review = state.change_id.clone();
+    let review_rollup = state
+        .review_rollups
+        .get(&path)
+        .copied()
+        .unwrap_or(ReviewFileRollup::Unreviewed);
+    let is_selected = state.selected_ix == Some(hunk_ix) || state.multi_selected.contains(&hunk_ix);
+    tree_file_row(
+        entry,
+        FileRowState {
+            hunk,
+            is_selected,
+            pane_active: state.pane_active,
+            review_rollup,
+            agent_marked: review_rollup != ReviewFileRollup::Unreviewed
+                && state.agent_marked.contains(&path),
+            show_review: state.show_review && !identity.is_empty(),
+            has_conflict: state.conflicted.contains(&path) || hunk.is_conflict_only_placeholder(),
+            note_count: state.note_counts.get(&path).copied().unwrap_or(0),
+            ix,
+            theme: &state.theme,
+        },
+        row_width,
+        FileRowHandlers {
+            menu_anchor: (state.selected_ix == Some(hunk_ix)).then(|| state.menu_anchor.clone()),
+            drag: file_row_drag(
+                state.drag_source.as_ref(),
+                hunk,
+                &state.multi_selected,
+                hunk_ix,
+            ),
+            on_click: cx.listener(move |view, event: &ClickEvent, _window, cx| {
+                view.handle_file_row_click(hunk_ix, event.modifiers(), cx);
+            }),
+            on_right_click: cx.listener(move |view, ev: &MouseDownEvent, _w, cx| {
+                view.open_file_context_menu(&path, ev.position, cx);
+            }),
+            on_review_click: cx.listener(move |view, _event: &ClickEvent, _w, cx| {
+                if let Some(cid) = change_for_review.clone() {
+                    view.toggle_file_reviewed(cid, path_for_review.clone(), identity.clone(), cx);
+                }
+            }),
+        },
+    )
+}
+
+fn tree_dir_row_height(t: &Theme) -> f32 {
+    TREE_DIR_ROW_HEIGHT + t.scaled_font_size(12.) - 12.
+}
+
 fn directory_row(
     cx: &mut Context<RepoWindow>,
     theme: &Theme,
-    collapsed: &Arc<HashSet<String>>,
+    collapsed: &HashSet<String>,
     ix: usize,
     entry: &FileTreeEntry,
     row_width: f32,
@@ -318,7 +310,7 @@ where
         .gap(ui_size(4.))
         .pl(px(t.scaled_font_size(6. + indent)))
         .pr(ui_size(6.))
-        .h(px(TREE_DIR_ROW_HEIGHT + t.scaled_font_size(12.) - 12.))
+        .h(px(tree_dir_row_height(t)))
         .relative()
         .cursor_pointer()
         .help(entry.path.clone())

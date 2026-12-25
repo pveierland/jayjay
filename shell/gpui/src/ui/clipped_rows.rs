@@ -84,6 +84,9 @@ impl Element for ClippedRows {
             f32::from(clip.top()),
             f32::from(clip.bottom()),
         );
+        if range.is_empty() {
+            return Vec::new();
+        }
         let space = size(
             AvailableSpace::Definite(bounds.size.width),
             AvailableSpace::Definite(self.row_height),

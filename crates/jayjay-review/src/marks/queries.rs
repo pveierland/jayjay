@@ -86,6 +86,11 @@ impl ReviewStore {
             .collect()
     }
 
+    /// A file without an entry is unreviewed whatever its snapshot, so callers can skip building one.
+    pub fn has_entry(&self, change_id: &str, path: &str) -> bool {
+        self.state.reviewed.contains_key(&key(change_id, path))
+    }
+
     pub fn is_reviewed(&self, change_id: &str, path: &str, identity: &str) -> bool {
         self.file_review_state(change_id, path, identity, None)
             .is_fully_reviewed()
