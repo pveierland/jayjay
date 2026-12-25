@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use crate::harness::*;
-use gpui::{Entity, TestAppContext, VisualContext, VisualTestContext};
+use gpui::{Entity, TestAppContext, VisualContext, VisualTestContext, px, size};
 use jayjay_gpui::app::actions::{RedoOperation, RestoreSelectedOperation, UndoOperation};
 use jayjay_gpui::app::rating_prompt::{RatingPromptState, RatingPromptStore};
 use jayjay_gpui::repo::RepoWindow;
@@ -131,6 +131,25 @@ fn an_undo_toast_stays_below_the_rating_prompt_its_action_raised(cx: &mut TestAp
     assert!(
         undo.top() >= prompt.bottom(),
         "{undo:?} overlaps {prompt:?}"
+    );
+}
+
+#[gpui::test]
+fn a_toast_sits_in_the_bottom_right_corner_above_the_status_bar(cx: &mut TestAppContext) {
+    let fixture = LinearFixture::build();
+    let (view, cx) = open_fixture(&fixture, cx);
+    cx.simulate_resize(size(px(1200.), px(800.)));
+    duplicate_hello(&view, cx);
+
+    let toast = cx.debug_bounds("toast").expect("toast");
+    let status = cx.debug_bounds("status-last-op").expect("status bar");
+    assert!(
+        toast.left() > px(600.) && toast.right() > px(1160.),
+        "{toast:?}"
+    );
+    assert!(
+        toast.bottom() <= status.top() && toast.bottom() > px(740.),
+        "{toast:?} against {status:?}"
     );
 }
 

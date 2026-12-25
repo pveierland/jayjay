@@ -23,7 +23,7 @@ use super::super::stacked_pr_render::stacked_pr_overlay;
 use super::super::status_bar::status_bar;
 use super::super::{DragTarget, FocusStop, RepoModal, RepoWindow, format_relative};
 use super::layout::{file_column_wrapper, resize_handle};
-use super::overlays::{error_overlay, pr_import_overlay, text_modal_overlay, toast_overlay};
+use super::overlays::{error_overlay, pr_import_overlay, text_modal_overlay};
 use super::repo_init::{repo_init_error_pane, repo_loading_pane};
 use crate::app::config;
 use crate::app::theme::{Theme, ui_size};
@@ -134,6 +134,10 @@ impl Render for RepoWindow {
                 .child(div().absolute().inset_0().block_mouse_except_scroll());
         }
         root = root.child(body);
+        // The diff-edit view places the toast above its own action bar.
+        if !self.diff_edit_active() {
+            root = root.children(self.toast_overlay(&t, cx));
+        }
         if let Some(bar) = snapshot_warning_bar(self, &t, cx) {
             root = root.child(bar);
         }
@@ -315,9 +319,6 @@ impl RepoWindow {
         root = self.append_editor_overlays(root, t, window, cx);
         if over_editors {
             root = root.children(self.modal_overlay(t, window, cx));
-        }
-        if let Some(toast) = self.feedback.toast.clone() {
-            root = root.child(toast_overlay(toast, self.modal.is_some(), t, cx));
         }
         root
     }

@@ -29,6 +29,7 @@ pub(crate) fn diff_edit_view(
 ) -> AnyElement {
     let header = header(view, t, cx);
     let body = diff_edit_body(view, t, cx);
+    let toast = view.toast_overlay(t, cx);
     let action_bar = action_bar(view, t, cx);
     div()
         .flex()
@@ -39,6 +40,7 @@ pub(crate) fn diff_edit_view(
         .child(header)
         .child(divider_h(t))
         .child(body)
+        .children(toast)
         .child(action_bar)
         .into_any_element()
 }
