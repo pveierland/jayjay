@@ -8,6 +8,11 @@
       url = "github:jj-vcs/jj/v0.48.0";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    # The workspace moves to new Rust releases before nixos-unstable packages them.
+    rust-overlay = {
+      url = "github:oxalica/rust-overlay";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   outputs =
@@ -15,6 +20,7 @@
       self,
       nixpkgs,
       jj,
+      rust-overlay,
     }:
     let
       inherit (nixpkgs) lib;
@@ -46,12 +52,33 @@
         assert lib.assertMsg (lib.hasPrefix jjLib jujutsu.version)
           "The jj flake input is ${jujutsu.version} but Cargo.toml pins jj-lib ${jjLib}; update the input's tag.";
         jujutsu;
+      rustToolchainFor =
+        pkgs: components:
+        (rust-overlay.lib.mkRustBin { } pkgs.buildPackages).fromRustupToolchain (
+          (lib.importTOML ./rust-toolchain.toml).toolchain
+          // {
+            profile = "minimal";
+            inherit components;
+            targets = [ pkgs.stdenv.hostPlatform.rust.rustcTarget ];
+          }
+        );
+      rustPlatformFor =
+        pkgs:
+        let
+          toolchain = rustToolchainFor pkgs [ ];
+        in
+        pkgs.makeRustPlatform {
+          cargo = toolchain;
+          rustc = toolchain;
+        };
     in
     {
       overlays.default = final: _prev: {
-        jayjay = final.callPackage ./dist/nix/package.nix { };
+        jayjay = final.callPackage ./dist/nix/package.nix { rustPlatform = rustPlatformFor final; };
         # Remote hosts run the helper, so it must not depend on the Nix store.
-        jayjay-ssh = final.pkgsStatic.callPackage ./dist/nix/jayjay-ssh.nix { };
+        jayjay-ssh = final.pkgsStatic.callPackage ./dist/nix/jayjay-ssh.nix {
+          rustPlatform = rustPlatformFor final.pkgsStatic;
+        };
       };
 
       packages = forAllSystems (pkgs: {
@@ -86,10 +113,12 @@
           inputsFrom = [ pkgs.jayjay ];
           packages = [
             (jujutsuFor pkgs)
-            pkgs.clippy
+            (rustToolchainFor pkgs [
+              "clippy"
+              "rustfmt"
+            ])
             pkgs.just
             pkgs.rust-analyzer
-            pkgs.rustfmt
           ];
           LD_LIBRARY_PATH = lib.makeLibraryPath pkgs.jayjay.runtimeLibraries;
         };
