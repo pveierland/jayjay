@@ -1,12 +1,13 @@
-use crate::app::config::AppConfig;
-use gpui::{AnyElement, IntoElement, ParentElement, Styled, div};
-use jayjay_i18n::settings;
+use crate::app::config::{self, AppConfig, ScreenAfterLastClose};
+use gpui::{AnyElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled, div};
+use jayjay_i18n::{repo, settings};
 
 use super::search::SettingsItem;
 use super::shared::toggle_field;
 use crate::app::theme::{Theme, ui_size};
-use crate::ui::form::{form_footer, form_section};
+use crate::ui::form::{field_row, form_footer, form_section};
 use crate::ui::icons::glyph;
+use crate::ui::segmented::{segment, segmented};
 
 pub(super) fn workflow_section(cfg: &AppConfig, t: &Theme) -> AnyElement {
     div()
@@ -47,14 +48,22 @@ pub(super) fn workflow_section(cfg: &AppConfig, t: &Theme) -> AnyElement {
         .child(
             form_section(
                 settings::repository_windows(),
-                [toggle_field(
-                    glyph::COLUMNS,
-                    SettingsItem::RepoTabs.label(t),
-                    cfg.layout.repo_tabs,
-                    |c| c.layout.repo_tabs ^= true,
-                    "workflow-repo-tabs",
-                    t,
-                )],
+                [
+                    field_row(
+                        glyph::LIST,
+                        SettingsItem::ScreenAfterLastClose.label(t),
+                        screen_after_last_close_segmented(cfg.layout.screen_after_last_close, t),
+                        t,
+                    ),
+                    toggle_field(
+                        glyph::COLUMNS,
+                        SettingsItem::RepoTabs.label(t),
+                        cfg.layout.repo_tabs,
+                        |c| c.layout.repo_tabs ^= true,
+                        "workflow-repo-tabs",
+                        t,
+                    ),
+                ],
                 t,
             )
             .child(form_footer(settings::repo_tabs_detail(), t)),
@@ -75,4 +84,25 @@ pub(super) fn workflow_section(cfg: &AppConfig, t: &Theme) -> AnyElement {
             .child(form_footer(settings::check_remote_updates_detail(), t)),
         )
         .into_any_element()
+}
+
+fn screen_after_last_close_segmented(current: ScreenAfterLastClose, t: &Theme) -> AnyElement {
+    let segments = [
+        (
+            ScreenAfterLastClose::RepositoryList,
+            repo::repository_list(),
+            "after-last-close-repository-list",
+        ),
+        (
+            ScreenAfterLastClose::Nothing,
+            settings::screen_after_last_close_nothing(),
+            "after-last-close-nothing",
+        ),
+    ]
+    .map(|(screen, label, id)| {
+        segment(id, label, screen == current, t).on_click(move |_, _, cx| {
+            config::update(cx, move |c| c.layout.screen_after_last_close = screen)
+        })
+    });
+    segmented(segments, t).into_any_element()
 }

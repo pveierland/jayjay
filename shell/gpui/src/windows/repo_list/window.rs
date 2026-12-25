@@ -4,7 +4,7 @@ use gpui::{
 use jayjay_core::repositories::RepoListGroups;
 
 use super::panel::RecentPanel;
-use crate::app::config::{self, AppConfigStore};
+use crate::app::config::{self, AppConfigStore, ScreenAfterLastClose};
 use crate::app::repositories::{self, StoreHandle};
 use crate::app::{find_window, open_window};
 use crate::ui::logo::Logo;
@@ -86,8 +86,12 @@ impl RepoListWindow {
             .iter()
             .filter(|handle| crate::repo::window::is_repo_window(handle))
             .count();
-        if repo_windows <= 1 {
-            Self::open(cx);
+        if repo_windows > 1 {
+            return;
+        }
+        match config::current(cx).layout.screen_after_last_close {
+            ScreenAfterLastClose::RepositoryList => Self::open(cx),
+            ScreenAfterLastClose::Nothing => {}
         }
     }
 

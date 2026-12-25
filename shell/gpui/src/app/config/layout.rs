@@ -4,6 +4,8 @@ use crate::windows::repo_list::RECENT_PANEL_DEFAULT;
 use crate::windows::settings::SETTINGS_SIDEBAR_DEFAULT;
 use serde::{Deserialize, Serialize};
 
+use super::ScreenAfterLastClose;
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
 pub struct LayoutConfig {
@@ -11,6 +13,7 @@ pub struct LayoutConfig {
     pub(crate) sidebar_hidden: bool,
     pub show_status_bar: bool,
     pub repo_tabs: bool,
+    pub screen_after_last_close: ScreenAfterLastClose,
     pub(crate) tree_bookmark_list: bool,
     pub(crate) show_operation_log: bool,
     pub(crate) operation_log_width: f32,
@@ -30,6 +33,7 @@ impl Default for LayoutConfig {
             sidebar_hidden: false,
             show_status_bar: true,
             repo_tabs: false,
+            screen_after_last_close: ScreenAfterLastClose::default(),
             tree_bookmark_list: false,
             show_operation_log: false,
             operation_log_width: OPERATION_LOG_DEFAULT,

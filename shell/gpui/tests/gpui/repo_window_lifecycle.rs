@@ -5,7 +5,7 @@ use gpui::{
     AnyWindowHandle, Focusable, KeyBinding, Modifiers, TestAppContext, VisualTestContext, px, size,
 };
 use jayjay_gpui::app::actions::{CloseWindow, Dismiss};
-use jayjay_gpui::app::config;
+use jayjay_gpui::app::config::{self, ScreenAfterLastClose};
 use jayjay_gpui::repo::{RepoWindow, open_repo_window};
 use jayjay_gpui::windows::repo_list::RepoListWindow;
 use jj_test::LinearFixture;
@@ -47,6 +47,26 @@ fn cmd_w_replaces_last_repo_window_with_repo_list(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("cmd-w");
 
     assert_single_repo_list(&cx.cx);
+}
+
+#[gpui::test]
+fn closing_the_last_repo_window_opens_nothing_when_set_to(cx: &mut TestAppContext) {
+    let fixture = LinearFixture::build();
+    install_test_globals(cx);
+    cx.update(|cx| {
+        cx.bind_keys([KeyBinding::new("cmd-w", CloseWindow, None)]);
+        config::update(cx, |config| {
+            config.layout.screen_after_last_close = ScreenAfterLastClose::Nothing
+        });
+    });
+    let (view, cx) = cx.add_window_view(|_, cx| RepoWindow::new(fixture.path.clone(), cx));
+    let cx: &mut VisualTestContext = cx;
+    settle_visual(cx);
+    focus_view(&view, cx);
+
+    cx.simulate_keystrokes("cmd-w");
+
+    assert!(cx.cx.windows().is_empty());
 }
 
 #[gpui::test]
