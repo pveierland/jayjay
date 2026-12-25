@@ -207,6 +207,11 @@ impl ReviewStore {
         }
     }
 
+    /// Changes whenever the loaded marks or notes do, whichever process wrote them.
+    pub fn loaded_fingerprint(&self) -> Option<ContentsFingerprint> {
+        self.persistence.loaded_fingerprint
+    }
+
     /// Canonical on-disk path shared by every shell.
     pub fn store_path() -> Option<PathBuf> {
         if let Ok(path) = std::env::var("JAYJAY_REVIEW_STORE_PATH")

@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui::{App, Context, Global, ScrollStrategy};
+use gpui::{App, Context, Global, ScrollStrategy, Window};
 use jayjay_core::DiffHunk;
 use jayjay_core::file_tree::build_file_tree;
 use jayjay_review::{
@@ -336,6 +336,23 @@ impl RepoWindow {
             }
         };
         self.vm.update(cx, |vm, cx| vm.load_review_notes(notes, cx));
+    }
+
+    /// Rendering reuses every pane but the one that asked to be redrawn, so marks or notes another process wrote need a redraw that reaches them all.
+    pub(super) fn redraw_after_external_review_write(
+        &mut self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        let contents = {
+            let mut store = self.review_store.borrow_mut();
+            store.refresh_if_stale();
+            store.loaded_fingerprint()
+        };
+        if self.drawn_review_contents != contents {
+            self.drawn_review_contents = contents;
+            cx.defer_in(window, |_, _, cx| cx.notify());
+        }
     }
 
     /// Detects note writes this process didn't make and diff refreshes that change file identities; reconciliation depends on both.
