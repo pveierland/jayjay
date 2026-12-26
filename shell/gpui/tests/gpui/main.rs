@@ -64,3 +64,4 @@ mod repo_workspace_switch;
 mod repo_workspaces;
 mod settings;
 mod text_area;
+mod text_editing_keys;

@@ -126,6 +126,19 @@ impl LineEdit {
         true
     }
 
+    pub(super) fn delete_next_word(&mut self) -> bool {
+        if self.selection.is_empty() {
+            let cursor = self.cursor_offset();
+            let next = next_word_boundary(&self.text, cursor);
+            if cursor == next {
+                return false;
+            }
+            self.select_to(next);
+        }
+        self.replace_selection("");
+        true
+    }
+
     pub(super) fn delete_to_start(&mut self) -> bool {
         if self.selection.is_empty() {
             let cursor = self.cursor_offset();

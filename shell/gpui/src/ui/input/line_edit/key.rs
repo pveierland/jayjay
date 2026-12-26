@@ -105,22 +105,19 @@ impl LineEdit {
             }
         }
 
-        if m.alt && m.shift && !m.platform && !m.control {
+        let mac = KeyPlatform::current() == KeyPlatform::Mac;
+        // Option edits by word on macOS; elsewhere Ctrl does, and Alt works too.
+        let by_word = m.alt != m.control && !(mac && m.control);
+        if by_word && !m.platform {
             match key {
-                "left" => {
+                "left" if m.shift => {
                     self.select_to(previous_word_boundary(&self.text, self.cursor_offset()));
                     return LineEditKeyResult::handled(false);
                 }
-                "right" => {
+                "right" if m.shift => {
                     self.select_to(next_word_boundary(&self.text, self.cursor_offset()));
                     return LineEditKeyResult::handled(false);
                 }
-                _ => {}
-            }
-        }
-
-        if m.alt && !m.platform && !m.control {
-            match key {
                 "left" => {
                     self.move_word_left();
                     return LineEditKeyResult::handled(false);
@@ -129,11 +126,24 @@ impl LineEdit {
                     self.move_word_right();
                     return LineEditKeyResult::handled(false);
                 }
+                "delete" if m.control => {
+                    return LineEditKeyResult::handled(self.delete_next_word());
+                }
                 "backspace" | "delete" => {
                     return LineEditKeyResult::handled(self.delete_previous_word());
                 }
                 _ => {}
             }
+        }
+
+        if matches!(key, "home" | "end") && !m.platform && !m.alt && !(mac && m.control) {
+            let offset = if key == "home" { 0 } else { self.text.len() };
+            if m.shift {
+                self.select_to(offset);
+            } else {
+                self.move_to(offset);
+            }
+            return LineEditKeyResult::handled(false);
         }
 
         if m.shift && !m.platform && !m.control && !m.alt {
@@ -165,14 +175,6 @@ impl LineEdit {
             }
             "right" => {
                 self.move_right();
-                LineEditKeyResult::handled(false)
-            }
-            "home" => {
-                self.move_to(0);
-                LineEditKeyResult::handled(false)
-            }
-            "end" => {
-                self.move_to(self.text.len());
                 LineEditKeyResult::handled(false)
             }
             "backspace" => LineEditKeyResult::handled(self.backspace()),

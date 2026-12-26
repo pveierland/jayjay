@@ -29,6 +29,7 @@ impl Render for TextArea {
             .on_action(cx.listener(Self::delete_to_line_start))
             .on_action(cx.listener(Self::delete_to_line_end))
             .on_action(cx.listener(Self::delete_previous_word))
+            .on_action(cx.listener(Self::delete_next_word))
             .on_action(cx.listener(Self::left))
             .on_action(cx.listener(Self::right))
             .on_action(cx.listener(Self::up))

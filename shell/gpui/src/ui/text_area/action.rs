@@ -9,6 +9,7 @@ actions!(
         DeleteToLineStart,
         DeleteToLineEnd,
         DeletePreviousWord,
+        DeleteNextWord,
         Left,
         Right,
         Up,
@@ -55,6 +56,8 @@ pub fn key_bindings(mod_key: &str) -> Vec<KeyBinding> {
     let mut bindings = vec![
         KeyBinding::new("backspace", Backspace, Some("TextArea")),
         KeyBinding::new("delete", Delete, Some("TextArea")),
+        KeyBinding::new("shift-backspace", Backspace, Some("TextArea")),
+        KeyBinding::new("shift-delete", Delete, Some("TextArea")),
         KeyBinding::new("left", Left, Some("TextArea")),
         KeyBinding::new("right", Right, Some("TextArea")),
         KeyBinding::new("up", Up, Some("TextArea")),
@@ -103,6 +106,19 @@ pub fn key_bindings(mod_key: &str) -> Vec<KeyBinding> {
             KeyBinding::new("cmd-shift-down", SelectDocumentEnd, Some("TextArea")),
             KeyBinding::new("cmd-backspace", DeleteToLineStart, Some("TextArea")),
             KeyBinding::new("cmd-delete", DeleteToLineStart, Some("TextArea")),
+        ]);
+    } else {
+        bindings.extend([
+            KeyBinding::new("ctrl-left", WordLeft, Some("TextArea")),
+            KeyBinding::new("ctrl-right", WordRight, Some("TextArea")),
+            KeyBinding::new("ctrl-shift-left", SelectWordLeft, Some("TextArea")),
+            KeyBinding::new("ctrl-shift-right", SelectWordRight, Some("TextArea")),
+            KeyBinding::new("ctrl-backspace", DeletePreviousWord, Some("TextArea")),
+            KeyBinding::new("ctrl-delete", DeleteNextWord, Some("TextArea")),
+            KeyBinding::new("ctrl-home", DocumentStart, Some("TextArea")),
+            KeyBinding::new("ctrl-end", DocumentEnd, Some("TextArea")),
+            KeyBinding::new("ctrl-shift-home", SelectDocumentStart, Some("TextArea")),
+            KeyBinding::new("ctrl-shift-end", SelectDocumentEnd, Some("TextArea")),
         ]);
     }
     bindings

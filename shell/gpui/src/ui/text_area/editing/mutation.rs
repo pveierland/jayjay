@@ -2,8 +2,8 @@ use gpui::{ClipboardItem, Context, EntityInputHandler, SharedString, Window};
 
 use super::super::TextArea;
 use super::super::action::{
-    Backspace, Copy, Cut, Delete, DeletePreviousWord, DeleteToLineEnd, DeleteToLineStart, Newline,
-    Paste, Redo, Undo,
+    Backspace, Copy, Cut, Delete, DeleteNextWord, DeletePreviousWord, DeleteToLineEnd,
+    DeleteToLineStart, Newline, Paste, Redo, Undo,
 };
 use crate::ui::input::{HistoryStep, TextSnapshot};
 
@@ -52,6 +52,22 @@ impl TextArea {
             return;
         }
         if self.selection.is_empty() && !self.select_previous_word(cx) {
+            window.play_system_bell();
+            return;
+        }
+        self.replace_text_in_range(None, "", window, cx);
+    }
+
+    pub(crate) fn delete_next_word(
+        &mut self,
+        _: &DeleteNextWord,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.is_editable() {
+            return;
+        }
+        if self.selection.is_empty() && !self.select_next_word(cx) {
             window.play_system_bell();
             return;
         }
@@ -175,6 +191,16 @@ impl TextArea {
             return false;
         }
         self.select_to(prev, cx);
+        true
+    }
+
+    fn select_next_word(&mut self, cx: &mut Context<Self>) -> bool {
+        let cursor = self.cursor_offset();
+        let next = self.next_word_boundary(cursor);
+        if cursor == next {
+            return false;
+        }
+        self.select_to(next, cx);
         true
     }
 
